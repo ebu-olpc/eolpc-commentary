@@ -30,6 +30,9 @@
  *   EOLPC_URL     https://<tenant>-<name>.eyevinn-open-live.auto.<env>.osaas.io
  *   INTERCOM_URL      https://<tenant>-<name>.eyevinn-intercom-manager.auto.<env>.osaas.io
  *   OSC_PAT           OSC Personal Access Token (falls back to OSC_ACCESS_TOKEN)
+ *   EOLPC_API_KEY, INTERCOM_API_KEY, EOLPC_AUTH_HEADER, INTERCOM_AUTH_HEADER
+ *                     self-hosted upstreams: fixed credentials sent instead of an OSC
+ *                     token (upstream-auth.mjs)
  *   PRODUCTIONS_DB_URL       CouchDB holding the production presets (+ PRODUCTIONS_DB_USER,
  *                            _PASSWORD, _NAME); without it presets live in productions.json
  *   PRODUCTION_RETENTION_DAYS  delete a production this many days after its broadcast (default 7)
@@ -67,6 +70,7 @@ import {
   verifyCompanionToken,
 } from './auth.mjs';
 import { loadSecrets } from './secrets.mjs';
+import { allUpstreamAuth, describeUpstreamAuth } from './upstream-auth.mjs';
 
 // Secrets named by X_FROM (secret manager, file or command) are fetched before anything reads env.
 try {
@@ -89,6 +93,14 @@ const INTERCOM_URL = (env.INTERCOM_URL ?? '').replace(/\/+$/, '');
 // A long-lived PAT in OSC_PAT is preferred: when a config service is bound, OSC
 // Web Runner replaces OSC_ACCESS_TOKEN with a token that expires after 1 hour.
 const OSC_PAT = env.OSC_PAT || env.OSC_ACCESS_TOKEN || '';
+// Self-hosted upstreams: a fixed API key and/or gateway header instead of OSC tokens.
+let UPSTREAM_AUTH;
+try {
+  UPSTREAM_AUTH = allUpstreamAuth(env);
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
 const STATIC_DIR = path.resolve(ROOT, env.STATIC_DIR ?? 'dist');
 // Where .instance-secret, productions.json and the production cache live.
 const DATA_DIR = path.resolve(ROOT, env.DATA_DIR ?? '.');
@@ -135,23 +147,34 @@ const UPSTREAMS = {
   ic: { base: () => INTERCOM_URL, serviceId: 'eyevinn-intercom-manager' },
 };
 
-/** Server-side call to EOLPC or the intercom with a fresh SAT. */
+/** Whether calls to this upstream use a fixed key/header (self-hosted) rather than an OSC SAT. */
+const fixedAuth = (up) => Object.keys(UPSTREAM_AUTH[up]).length > 0;
+
+/** Auth headers for a server-side call: the fixed ones, else a SAT (refreshed when force). */
+async function authHeaders(up, force) {
+  if (fixedAuth(up)) return { ...UPSTREAM_AUTH[up] };
+  const sat = await serviceToken(UPSTREAMS[up].serviceId, force);
+  return sat ? { authorization: `Bearer ${sat}` } : {};
+}
+
+/** Retry once with a fresh SAT on 401 (only when OSC tokens are in use). */
+const retriesOn401 = (up) => !fixedAuth(up) && !!OSC_PAT;
+
+/** Server-side call to EOLPC or the intercom with its credentials. */
 async function upstreamCall(up, method, upstreamPath, body) {
-  const { base, serviceId } = UPSTREAMS[up];
+  const { base } = UPSTREAMS[up];
   if (!base()) throw new Error(`${up === 'ol' ? 'EOLPC_URL' : 'INTERCOM_URL'} is not configured on this server`);
-  const send = async (force) => {
-    const sat = await serviceToken(serviceId, force);
-    return fetch(`${base()}${upstreamPath}`, {
+  const send = async (force) =>
+    fetch(`${base()}${upstreamPath}`, {
       method,
       headers: {
-        ...(sat ? { authorization: `Bearer ${sat}` } : {}),
+        ...(await authHeaders(up, force)),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-  };
   const res = await send(false);
-  return res.status === 401 && OSC_PAT ? send(true) : res;
+  return res.status === 401 && retriesOn401(up) ? send(true) : res;
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +248,8 @@ const channelOf = (prd, pos) => `${prd ?? '-'}/${pos}`;
 //                      the OSC gate lets /api/v1/guests/* in without a SAT.
 //       'commentator'  producer key, or a commentator token passing `allow`.
 //       'producer'     producer key only.
-// Every rule except 'guest' gets the OSC SAT injected.
+// Every rule except 'guest' gets the OSC SAT injected (or the fixed key/header of a
+// self-hosted upstream, upstream-auth.mjs).
 
 const RULES = [
   // EOLPC — commentator (guest) side
@@ -320,8 +344,7 @@ async function proxy(req, res, prefix, upstreamPath, search) {
     if (rule.auth === 'guest') {
       if (req.headers.authorization) headers.authorization = req.headers.authorization;
     } else {
-      const sat = await serviceToken(up.serviceId, forceToken);
-      if (sat) headers.authorization = `Bearer ${sat}`;
+      Object.assign(headers, await authHeaders(prefix, forceToken));
     }
     return fetch(`${base}${upstreamPath}${search}`, { method: req.method, headers, body });
   };
@@ -329,7 +352,7 @@ async function proxy(req, res, prefix, upstreamPath, search) {
   let upstream;
   try {
     upstream = await send(false);
-    if (upstream.status === 401 && rule.auth !== 'guest' && OSC_PAT) upstream = await send(true);
+    if (upstream.status === 401 && rule.auth !== 'guest' && retriesOn401(prefix)) upstream = await send(true);
   } catch (err) {
     return json(res, 502, { error: `upstream unreachable: ${err.message}` });
   }
@@ -845,6 +868,7 @@ server.listen(PORT, () => {
   console.log(`  EOLPC:  ${EOLPC_URL || '(not set)'}`);
   console.log(`  Intercom:   ${INTERCOM_URL || '(not set)'}`);
   console.log(`  OSC token:  ${OSC_PAT ? 'set' : 'not set (no SAT injection)'}`);
+  console.log(`  Upstream auth: EOLPC ${describeUpstreamAuth(UPSTREAM_AUTH.ol, OSC_PAT)}, intercom ${describeUpstreamAuth(UPSTREAM_AUTH.ic, OSC_PAT)}`);
   console.log(`  Productions: ${productionStore.kind === 'couchdb' ? `CouchDB ${env.PRODUCTIONS_DB_URL}` : 'productions.json (no PRODUCTIONS_DB_URL)'}, ${lifecycle.presets.length} prepared or planned, deleted ${RETENTION_DAYS} days after broadcast`);
   if (instanceSecret.source === 'ephemeral') {
     console.warn('  WARNING: could not store .instance-secret; keys and links change on every restart. Set INSTANCE_SECRET.');
