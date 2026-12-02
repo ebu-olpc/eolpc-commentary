@@ -1,0 +1,25 @@
+EOLPC Commentary
+Copyright 2026 Contributors to the EBU Open Live Production Cloud project
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Documentation is licensed under Creative Commons Attribution 4.0 International
+(see LICENSES/CC-BY-4.0.txt).
+
+This product includes software developed by third parties:
+
+- jsQR (https://github.com/cozmo/jsQR), Apache License 2.0,
+  bundled into the web pages.
+- qrcode-generator, Copyright (c) 2009 Kazuhiko Arase
+  (https://github.com/kazuhikoarase/qrcode-generator), MIT License,
+  bundled into the web pages.
+- ws, Copyright (c) 2011 Einar Otto Stangvik, (c) 2013 Arnout Kazemier and
+  contributors, (c) 2016 Luigi Pinca and contributors
+  (https://github.com/websockets/ws), MIT License, used by the server.
+- Node.js (https://nodejs.org), MIT License and the licences of its bundled
+  components (listed in Node.js's own LICENSE file), embedded in the Local
+  commentary program files.
+
+Other software the product downloads or works with at run time (MediaMTX,
+FFmpeg, Bitfocus Companion and others) is not included in this repository.
+THIRD-PARTY.md lists every third-party component with its version, licence
+and source.

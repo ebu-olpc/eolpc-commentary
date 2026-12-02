@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Contributors to the EBU Open Live Production Cloud project
+# SPDX-License-Identifier: Apache-2.0
+
+* text=auto eol=lf
+*.cmd text eol=crlf

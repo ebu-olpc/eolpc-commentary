@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Contributors to the EBU Open Live Production Cloud project
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Commentary unit</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d10; --panel: #15181d; --line: #2a2f37; --text: #e8eaed; --muted: #8a919c; --bad: #ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 18px/1.5 system-ui, sans-serif; }
+  .card { width: min(720px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 2rem 2.2rem; }
+  h1 { margin: 0 0 .25rem; font-size: 1.8rem; }
+  .muted { color: var(--muted); }
+  .error { color: var(--bad); }
+  .clock { font-variant-numeric: tabular-nums; font-size: 1.1rem; }
+  .power { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  .power button { font: inherit; font-size: .95rem; padding: .5rem 1rem; border-radius: 8px; background: transparent; border: 1px solid var(--bad); color: var(--bad); cursor: pointer; }
+  .power button:disabled { opacity: .5; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1 id="unit">Commentary unit</h1>
+  <p class="muted"><span class="clock" id="clock"></span> · <span id="server"></span></p>
+  <p id="state">Connecting to the commentary server…</p>
+  <p class="muted" id="detail"></p>
+  <div class="power" id="power" hidden>
+    <button type="button" data-path="/power/restart" data-label="Restart unit">Restart unit</button>
+    <button type="button" data-path="/power/shutdown" data-label="Shut down unit">Shut down unit</button>
+    <span class="muted" id="power-note"></span>
+  </div>
+</main>
+<script>
+  // The unit's first page: waits for the network, then opens the server's login page
+  // (producer sign-in, producer key, or a pasted commentator link). Without it, a unit
+  // that boots before its network is up would be left on Chrome's error page.
+  const q = new URLSearchParams(location.search);
+  const server = (q.get('server') || '').replace(/\/+$/, '');
+  document.getElementById('unit').textContent = `Commentary unit ${q.get('unit') || ''}`.trim();
+  document.getElementById('server').textContent = server ? new URL(server).host : 'no server set';
+  const tick = () => (document.getElementById('clock').textContent = new Date().toLocaleString('fi-FI', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  tick();
+  setInterval(tick, 1000);
+
+  let tries = 0;
+  async function check() {
+    if (!server) {
+      document.getElementById('state').textContent = 'No server is set for this unit (RCU_SERVER in /etc/rcu/unit.env).';
+      document.getElementById('state').className = 'error';
+      return;
+    }
+    tries++;
+    try {
+      // no-cors: only whether the server answers matters here.
+      await fetch(`${server}/healthz`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      location.replace(`${server}/producer`);
+    } catch {
+      document.getElementById('state').textContent = 'Waiting for the network…';
+      document.getElementById('detail').textContent =
+        `${new URL(server).host} does not answer yet (${tries} ${tries === 1 ? 'try' : 'tries'}). Check the network cable, Wi-Fi or 5G modem.`;
+      setTimeout(check, 3000);
+    }
+  }
+  check();
+
+  // Restart / Shut down through the unit agent (unit/rcu-agent.py), so a unit without a
+  // network can still be switched off properly. Each asks again before it acts.
+  const agent = 'http://127.0.0.1:8920';
+  const power = document.getElementById('power');
+  fetch(`${agent}/unit`).then((res) => res.ok && (power.hidden = false)).catch(() => {});
+  for (const b of power.querySelectorAll('button')) {
+    let armed;
+    b.addEventListener('click', async () => {
+      if (!armed) {
+        b.textContent = `${b.dataset.label}? Press again`;
+        armed = setTimeout(() => { armed = undefined; b.textContent = b.dataset.label; }, 5000);
+        return;
+      }
+      clearTimeout(armed);
+      armed = undefined;
+      power.querySelectorAll('button').forEach((x) => (x.disabled = true));
+      try {
+        const res = await fetch(`${agent}${b.dataset.path}`, { method: 'POST' });
+        if (!res.ok) throw new Error(res.status);
+        document.getElementById('power-note').textContent = b.dataset.path.endsWith('restart') ? 'Restarting…' : 'Shutting down…';
+      } catch (err) {
+        document.getElementById('power-note').textContent = `The unit did not take it (${err.message}).`;
+        power.querySelectorAll('button').forEach((x) => (x.disabled = false));
+        b.textContent = b.dataset.label;
+      }
+    });
+  }
+</script>
+</body>
+</html>

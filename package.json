@@ -1,0 +1,43 @@
+{
+  "name": "eolpc-commentary",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remote commentary client for the EBU Open Live Production Cloud (EOLPC) and Open Intercom (OSC)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "start": "node server/index.mjs",
+    "go": "vite build && node --env-file=.env server/index.mjs",
+    "check": "node --env-file=.env server/preflight.mjs",
+    "test": "vitest run",
+    "test:couchdb": "vitest run",
+    "test:local-srt": "node test/local-srt.browser.mjs",
+    "test:webrtc-gateway": "node test/webrtc-gateway.browser.mjs",
+    "test:duo": "node test/duo.browser.mjs",
+    "test:eolpc-preview": "node test/eolpc-preview.browser.mjs",
+    "test:duo-webrtc": "node test/duo-webrtc.browser.mjs",
+    "fake-gateway": "node test/fake-gateway.mjs",
+    "local-commentary": "node local-commentary/helper.mjs",
+    "local-commentary:package": "node local-commentary/package/build.mjs",
+    "companion:build": "node companion/build-configs.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "esbuild": "^0.21.5",
+    "postject": "^1.0.0-alpha.6",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vitest": "^2.1.9"
+  },
+  "dependencies": {
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^1.4.4",
+    "ws": "^8.18.0"
+  }
+}
