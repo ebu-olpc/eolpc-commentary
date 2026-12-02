@@ -14,6 +14,8 @@ ENV NODE_ENV=production PORT=8080
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY server ./server
+# server/downloads.mjs imports the Local commentary version from here.
+COPY local-commentary/paths.mjs ./local-commentary/paths.mjs
 COPY --from=build /app/dist ./dist
 EXPOSE 8080
 CMD ["node", "server/index.mjs"]
