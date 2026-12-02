@@ -289,7 +289,16 @@ For each secret (OSC token, database password, OAuth client secret) the setup re
 | `file:<path>` | a file's contents: Docker or Kubernetes secrets, systemd credentials, or any manager that mounts files |
 | `cmd:<command>` | what a command prints, for any other manager, e.g. `cmd:op read op://ops/commentary/password` or `cmd:vault kv get -field=password secret/commentary` |
 
-If you choose not to use a secret manager, the setup asks for the value and saves it in `.env`. For the database password it suggests a strong generated one. Settings that take `_FROM`: `OSC_PAT`, `PRODUCTIONS_DB_PASSWORD`, `OIDC_CLIENT_SECRET`, `INSTANCE_SECRET`, `PRODUCER_KEY`, `BRIDGE_TOKEN`. The server refuses to start if a reference can't be fetched or is empty.
+If you choose not to use a secret manager, the setup asks for the value and saves it in `.env`. For the database password it suggests a strong generated one. Settings that take `_FROM`: `OSC_PAT`, `PRODUCTIONS_DB_PASSWORD`, `OIDC_CLIENT_SECRET`, `INSTANCE_SECRET`, `PRODUCER_KEY`, `BRIDGE_TOKEN`, `EOLPC_API_KEY`, `INTERCOM_API_KEY`, `EOLPC_AUTH_HEADER`, `INTERCOM_AUTH_HEADER`. The server refuses to start if a reference can't be fetched or is empty.
+
+### Self-hosted EOLPC or Open Intercom
+
+Outside OSC there is no OSC token. Instead, give the server a fixed credential per upstream; it is then sent instead of an OSC token (and `OSC_PAT` can stay empty):
+
+- `EOLPC_API_KEY` / `INTERCOM_API_KEY`: sent as `Authorization: Bearer <key>` (for Open Live, its `API_KEY`).
+- `EOLPC_AUTH_HEADER` / `INTERCOM_AUTH_HEADER`: `Header-Name: value`, one extra header, for a gateway in front of the service that admits callers by a shared-secret header.
+
+Guest routes still pass the commentator's invite token through unchanged. `npm run check` tests the credentials.
 
 ### Tests
 

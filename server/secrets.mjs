@@ -24,6 +24,11 @@ export const SECRET_SETTINGS = [
   'INSTANCE_SECRET',
   'PRODUCER_KEY',
   'BRIDGE_TOKEN',
+  // Self-hosted EOLPC / Open Intercom (upstream-auth.mjs)
+  'EOLPC_API_KEY',
+  'INTERCOM_API_KEY',
+  'EOLPC_AUTH_HEADER',
+  'INTERCOM_AUTH_HEADER',
 ];
 
 const TIMEOUT_MS = 30_000;

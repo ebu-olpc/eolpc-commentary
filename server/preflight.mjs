@@ -8,6 +8,7 @@
  * Exits non-zero when something the server needs is missing or unreachable.
  */
 import { loadSecrets } from './secrets.mjs';
+import { allUpstreamAuth, describeUpstreamAuth } from './upstream-auth.mjs';
 
 try {
   const loaded = loadSecrets(process.env);
@@ -30,6 +31,17 @@ const bad = (msg) => {
   console.log(`  FAIL  ${msg}`);
 };
 
+let UPSTREAM_AUTH = { ol: {}, ic: {} };
+try {
+  UPSTREAM_AUTH = allUpstreamAuth(env);
+} catch (err) {
+  bad(err.message);
+}
+const FIXED = { 'eyevinn-open-live': UPSTREAM_AUTH.ol, 'eyevinn-intercom-manager': UPSTREAM_AUTH.ic };
+for (const [label, up] of [['EOLPC', 'ol'], ['Open Intercom', 'ic']]) {
+  if (Object.keys(UPSTREAM_AUTH[up]).length) ok(`${label}: authenticates with ${describeUpstreamAuth(UPSTREAM_AUTH[up], '')} (no OSC token)`);
+}
+
 async function sat(serviceId) {
   if (!OSC_PAT) return '';
   const res = await fetch(OSC_TOKEN_URL, {
@@ -44,13 +56,20 @@ async function sat(serviceId) {
 async function probe(label, base, serviceId, path, describe) {
   if (!base) return bad(`${label}: URL not set`);
   try {
-    const token = await sat(serviceId);
+    const fixed = FIXED[serviceId];
+    const usesFixed = Object.keys(fixed).length > 0;
+    const token = usesFixed ? '' : await sat(serviceId);
     const res = await fetch(`${base}${path}`, {
-      headers: token ? { authorization: `Bearer ${token}` } : {},
+      headers: usesFixed ? fixed : token ? { authorization: `Bearer ${token}` } : {},
       signal: AbortSignal.timeout(15_000),
     });
     if (res.status === 401 || res.status === 403) {
-      return bad(`${label}: HTTP ${res.status} — ${OSC_PAT ? 'token not accepted by this instance' : 'instance needs an OSC token (OSC_PAT)'}`);
+      const why = usesFixed
+        ? 'API key / auth header not accepted by this instance'
+        : OSC_PAT
+          ? 'token not accepted by this instance'
+          : 'instance needs an OSC token (OSC_PAT), or an API key for a self-hosted instance';
+      return bad(`${label}: HTTP ${res.status} — ${why}`);
     }
     if (!res.ok) return bad(`${label}: HTTP ${res.status} from ${base}${path}`);
     ok(`${label}: ${describe(await res.json())}`);
