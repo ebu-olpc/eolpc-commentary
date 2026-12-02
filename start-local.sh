@@ -48,6 +48,41 @@ ask() { # ask VAR "Question" "default" [secret]
   printf -v "$var" '%s' "${answer:-$default}"
 }
 
+suggest_password() { node -e 'process.stdout.write(require("crypto").randomBytes(24).toString("base64url"))'; }
+
+ask_secret() { # ask_secret VAR "What it is" [suggest]  — sets VAR and VAR_FROM (one of them empty)
+  local var=$1 what=$2 suggest=${3:-} from_var="${1}_FROM" choice saved_from saved_value pw
+  saved_from=$(get "$from_var"); saved_value=$(get "$var")
+  echo
+  echo "$what"
+  echo "  1) From a secret manager (recommended): only a reference is saved, the value stays out of .env"
+  echo "  2) Enter it here: the value is saved in .env on this computer"
+  local default_choice=1
+  [ -z "$saved_from" ] && [ -n "$saved_value" ] && default_choice=2
+  read -r -p "Choose 1 or 2 [$default_choice]: " choice
+  choice=${choice:-$default_choice}
+  if [ "$choice" = 1 ]; then
+    echo "  Reference, one of:"
+    echo "    scw:<secret-id>[@<region>]   Scaleway Secret Manager (uses your scw CLI login)"
+    echo "    file:<path>                  a file holding the value"
+    echo "    cmd:<command>                any command that prints it (Vault, 1Password, AWS, ...)"
+    ask "$from_var" "  Reference" "$saved_from"
+    [[ "${!from_var}" =~ ^(scw|file|cmd):.+ ]] || die "The reference must start with scw:, file: or cmd:"
+    printf -v "$var" '%s' ""
+  else
+    printf -v "$from_var" '%s' ""
+    if [ -n "$suggest" ] && [ -z "$saved_value" ]; then
+      pw=$(suggest_password)
+      echo "  Not using a secret manager? Then use a strong password. Suggested (Enter accepts it):"
+      echo "    $pw"
+      ask "$var" "  Password (Enter = the suggested one)" "" secret
+      [ -n "${!var}" ] || printf -v "$var" '%s' "$pw"
+    else
+      ask "$var" "  Value" "$saved_value" secret
+    fi
+  fi
+}
+
 setup() {
   echo
   echo "== Commentary app — local settings =="
@@ -61,7 +96,7 @@ setup() {
   [ -n "$eolpc_default" ] || eolpc_default=$(get OPEN_LIVE_URL)
   ask EOLPC_URL "EOLPC backend URL (https://<tenant>-<name>.eyevinn-open-live.auto.prod-se.osaas.io)" "$eolpc_default"
   ask INTERCOM_URL "Open Intercom URL (https://<tenant>-<name>.eyevinn-intercom-manager.auto.prod-se.osaas.io)" "$(get INTERCOM_URL)"
-  ask OSC_PAT "OSC personal access token (app.osaas.io → Settings → API)" "$(get OSC_PAT)" secret
+  ask_secret OSC_PAT "OSC personal access token (app.osaas.io → Settings → API)"
   echo
   echo "Productions (date, sources, positions, intercom lines) are planned on the producer page."
   echo "Optional: a CouchDB keeps that list in one place for every machine. Empty = a"
@@ -70,7 +105,20 @@ setup() {
   if [ -n "$PRODUCTIONS_DB_URL" ]; then
     ask PRODUCTIONS_DB_USER "Database user" "$(get PRODUCTIONS_DB_USER)"
     PRODUCTIONS_DB_USER=${PRODUCTIONS_DB_USER:-admin}
-    ask PRODUCTIONS_DB_PASSWORD "Database password" "$(get PRODUCTIONS_DB_PASSWORD)" secret
+    ask_secret PRODUCTIONS_DB_PASSWORD "Database password" suggest
+  fi
+  echo
+  echo "Producer sign-in (optional): producers sign in with your organisation's accounts"
+  echo "(OpenID Connect, e.g. Google https://accounts.google.com). Empty = the producer"
+  echo "page uses the producer link printed at start. Commentators never sign in: their"
+  echo "invite link is all they need."
+  ask OIDC_ISSUER "Sign-in issuer URL" "$(get OIDC_ISSUER)"
+  if [ -n "$OIDC_ISSUER" ]; then
+    [[ "$OIDC_ISSUER" =~ ^https:// ]] || die "Issuer URL must start with https://"
+    ask OIDC_CLIENT_ID "OAuth client ID" "$(get OIDC_CLIENT_ID)"
+    ask_secret OIDC_CLIENT_SECRET "OAuth client secret"
+    ask OIDC_NAME "Name on the sign-in button" "$(get OIDC_NAME)"
+    ask PRODUCER_EMAILS "Who may sign in (@your-domain and/or addresses, comma separated)" "$(get PRODUCER_EMAILS)"
   fi
   ask PORT "Local port" "$(get PORT)"
   PORT=${PORT:-8080}
@@ -84,43 +132,49 @@ setup() {
   local keep_producer keep_bridge keep_secret keep_dbname keep_retention
   keep_producer=$(get PRODUCER_KEY); keep_bridge=$(get BRIDGE_TOKEN); keep_secret=$(get INSTANCE_SECRET)
   keep_dbname=$(get PRODUCTIONS_DB_NAME); keep_retention=$(get PRODUCTION_RETENTION_DAYS)
-  local keep_issuer keep_client keep_client_secret keep_oidc_name keep_emails keep_until keep_tz
-  keep_issuer=$(get OIDC_ISSUER); keep_client=$(get OIDC_CLIENT_ID); keep_client_secret=$(get OIDC_CLIENT_SECRET)
-  keep_oidc_name=$(get OIDC_NAME); keep_emails=$(get PRODUCER_EMAILS)
+  local keep_until keep_tz keep_secret_from keep_producer_from keep_bridge_from
   keep_until=$(get PRODUCER_SESSION_UNTIL); keep_tz=$(get PRODUCER_TIMEZONE)
+  keep_secret_from=$(get INSTANCE_SECRET_FROM); keep_producer_from=$(get PRODUCER_KEY_FROM); keep_bridge_from=$(get BRIDGE_TOKEN_FROM)
   local keep_app_url
   keep_app_url=$(get APP_URL)
 
   umask 077
   cat > "$ENV_FILE" <<EOF
-# Written by start-local.sh — contains secrets, never commit this file.
+# Written by start-local.sh — may contain secrets, never commit this file.
+# A setting X_FROM (scw:, file: or cmd:) fetches X from a secret manager at start instead.
 EOLPC_URL=${EOLPC_URL%/}
 INTERCOM_URL=${INTERCOM_URL%/}
 OSC_PAT=$OSC_PAT
+OSC_PAT_FROM=$OSC_PAT_FROM
 PORT=$PORT
 
 # Production presets (empty URL = productions.json on this computer).
 PRODUCTIONS_DB_URL=${PRODUCTIONS_DB_URL%/}
 PRODUCTIONS_DB_USER=${PRODUCTIONS_DB_USER:-}
 PRODUCTIONS_DB_PASSWORD=${PRODUCTIONS_DB_PASSWORD:-}
+PRODUCTIONS_DB_PASSWORD_FROM=${PRODUCTIONS_DB_PASSWORD_FROM:-}
 PRODUCTIONS_DB_NAME=$keep_dbname
 # Days after the broadcast a production is deleted (default 7).
 PRODUCTION_RETENTION_DAYS=$keep_retention
 
 # Producer sign-in (optional, see README). Empty OIDC_ISSUER = producer key only.
-OIDC_ISSUER=$keep_issuer
-OIDC_CLIENT_ID=$keep_client
-OIDC_CLIENT_SECRET=$keep_client_secret
-OIDC_NAME=$keep_oidc_name
-PRODUCER_EMAILS=$keep_emails
+OIDC_ISSUER=${OIDC_ISSUER%/}
+OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
+OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}
+OIDC_CLIENT_SECRET_FROM=${OIDC_CLIENT_SECRET_FROM:-}
+OIDC_NAME=${OIDC_NAME:-}
+PRODUCER_EMAILS=${PRODUCER_EMAILS:-}
 PRODUCER_SESSION_UNTIL=$keep_until
 PRODUCER_TIMEZONE=$keep_tz
 APP_URL=$keep_app_url
 
 # Leave empty to use keys derived from .instance-secret (producer link is printed at start).
 PRODUCER_KEY=$keep_producer
+PRODUCER_KEY_FROM=$keep_producer_from
 BRIDGE_TOKEN=$keep_bridge
+BRIDGE_TOKEN_FROM=$keep_bridge_from
 INSTANCE_SECRET=$keep_secret
+INSTANCE_SECRET_FROM=$keep_secret_from
 EOF
   echo "Saved settings to $ENV_FILE"
 }

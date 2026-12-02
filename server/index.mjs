@@ -44,6 +44,7 @@
  *   DATA_DIR          folder for .instance-secret, productions.json and the production cache (default .)
  *   LIFECYCLE_TICK_MS how often due productions are prepared/activated/deleted (default 60000)
  *   LOCAL_COMMENTARY_DOWNLOADS  build | serve | off: the Local commentary program files (downloads.mjs)
+ *   <secret>_FROM     fetch a secret setting from a secret manager instead (secrets.mjs)
  */
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -65,7 +66,16 @@ import {
   verifyCommentatorToken,
   verifyCompanionToken,
 } from './auth.mjs';
+import { loadSecrets } from './secrets.mjs';
 
+// Secrets named by X_FROM (secret manager, file or command) are fetched before anything reads env.
+try {
+  const loaded = loadSecrets(process.env);
+  if (loaded.length) console.log(`Secrets loaded from a secret manager: ${loaded.join(', ')}`);
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
 const env = process.env;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(env.PORT || 8080);

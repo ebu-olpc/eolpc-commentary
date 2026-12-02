@@ -7,6 +7,15 @@
  * Reads the same env as the server (use: node --env-file=.env server/preflight.mjs).
  * Exits non-zero when something the server needs is missing or unreachable.
  */
+import { loadSecrets } from './secrets.mjs';
+
+try {
+  const loaded = loadSecrets(process.env);
+  for (const name of loaded) console.log(`  ok    ${name} fetched from the secret manager`);
+} catch (err) {
+  console.log(`  FAIL  ${err.message}`);
+  process.exit(1);
+}
 const env = process.env;
 // OPEN_LIVE_URL is the setting's earlier name, still read.
 const EOLPC_URL = (env.EOLPC_URL ?? env.OPEN_LIVE_URL ?? '').replace(/\/+$/, '');

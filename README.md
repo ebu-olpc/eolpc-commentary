@@ -271,13 +271,25 @@ For a commentary unit with two commentators on one sound card (RØDECaster, a tw
 ./start-local.sh            # Windows: start-local.cmd
 ```
 
-The first run asks where your EOLPC and Open Intercom instances are, for your OSC token, and optionally for a production database. It saves them to `.env` (never committed), checks the connections, builds the app and starts it.
+The first run asks where your EOLPC and Open Intercom instances are, for your OSC token, and optionally for a production database and producer sign-in. For each secret it recommends a secret manager (see [Secrets](#secrets)). It saves them to `.env` (never committed), checks the connections, builds the app and starts it.
 - `./start-local.sh --setup` changes the settings.
 - `./start-local.sh --check` only tests the connections.
 
 Open the producer link printed in the log, or `http://localhost:8080/producer` with your `PRODUCER_KEY`, and add a production behind the cog. For development, run `npm run dev` (Vite on port 5173) alongside the server.
 
 With Docker: `docker build -t eolpc-commentary . && docker run --env-file .env -p 8080:8080 eolpc-commentary`.
+
+### Secrets
+
+For each secret (OSC token, database password, OAuth client secret) the setup recommends a secret manager. Then only a reference is saved in `.env`, as `<SETTING>_FROM`, and the value is fetched every time the server starts:
+
+| Reference | Fetches |
+|---|---|
+| `scw:<secret-id>[@<region>]` | the latest enabled version from Scaleway Secret Manager, with the `scw` CLI and its login (`scw init`) |
+| `file:<path>` | a file's contents: Docker or Kubernetes secrets, systemd credentials, or any manager that mounts files |
+| `cmd:<command>` | what a command prints, for any other manager, e.g. `cmd:op read op://ops/commentary/password` or `cmd:vault kv get -field=password secret/commentary` |
+
+If you choose not to use a secret manager, the setup asks for the value and saves it in `.env`. For the database password it suggests a strong generated one. Settings that take `_FROM`: `OSC_PAT`, `PRODUCTIONS_DB_PASSWORD`, `OIDC_CLIENT_SECRET`, `INSTANCE_SECRET`, `PRODUCER_KEY`, `BRIDGE_TOKEN`. The server refuses to start if a reference can't be fetched or is empty.
 
 ### Tests
 
