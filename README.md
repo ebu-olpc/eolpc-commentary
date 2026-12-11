@@ -43,6 +43,22 @@ This README is the technical reference.
   The server makes everything same-origin and swaps your OSC personal access token for 1-hour service access tokens. It only forwards an allowlist of routes, and each route checks who is calling (see below).
 - **One server, many shows.** The server holds the list of planned productions and creates (or reuses) an EOLPC production and an Open Intercom production for each. It pairs one guest slot (`video_in_15`, `video_in_14`, … with a `program-minus` return, the same slots EOLPC Studio's "Guest Slots" uses) with one intercom line per commentator position. Media never passes through the server: browsers talk WebRTC to EOLPC and the intercom's media bridge directly.
 
+## One server per platform
+
+A commentary server works with **one** EOLPC and **one** Open Intercom: the ones in its settings (`EOLPC_URL`, `INTERCOM_URL`). Every production made on it is set up there, and its links lead there. To work on several platforms, run one server per platform: the same code and the same image, with different settings. Producers open the server of the platform the show runs on.
+
+Ready-made settings per platform are in [config/](config/):
+
+| File | Platform | Credentials to EOLPC / Open Intercom |
+|---|---|---|
+| [`osc.env.example`](config/osc.env.example) | EOLPC and Open Intercom on Eyevinn Open Source Cloud | an OSC personal access token (`OSC_PAT`) |
+| [`scaleway.env.example`](config/scaleway.env.example) | a self-hosted EOLPC and Open Intercom, e.g. on Scaleway | a fixed API key or gateway header per service (see [Self-hosted EOLPC or Open Intercom](#self-hosted-eolpc-or-open-intercom)) |
+| [`local.env.example`](config/local.env.example) | a workstation in your own network, or no EOLPC at all (Local SRT and WebRTC gateway only) | an API key if the workstation's EOLPC has one |
+
+Copy one to `.env` (or to `config/<name>.env`, which git ignores too) and fill it in, or give its keys to the platform's own settings store (Web Runner: the parameter store). [`.env.example`](.env.example) explains every setting.
+
+Each server keeps its **own production list**. Never point two servers at the same database (`PRODUCTIONS_DB_URL` with the same `PRODUCTIONS_DB_NAME`): both would set up and delete the same productions. Two servers on one computer need their own `PORT` and `DATA_DIR`.
+
 ## Productions
 
 Shows are planned in advance on the producer page, behind the cog icon. A production has:
@@ -298,7 +314,7 @@ Outside OSC there is no OSC token. Instead, give the server a fixed credential p
 - `EOLPC_API_KEY` / `INTERCOM_API_KEY`: sent as `Authorization: Bearer <key>` (for Open Live, its `API_KEY`).
 - `EOLPC_AUTH_HEADER` / `INTERCOM_AUTH_HEADER`: `Header-Name: value`, one extra header, for a gateway in front of the service that admits callers by a shared-secret header.
 
-Guest routes still pass the commentator's invite token through unchanged. `npm run check` tests the credentials.
+Guest routes still pass the commentator's invite token through unchanged, without the key or header. A gateway that also demands its header on `/api/v1/guests/*` would therefore turn commentators away. `npm run check` tests the credentials.
 
 ### Tests
 

@@ -6,6 +6,9 @@ dist/
 .env
 .env.*
 !.env.example
+# Copies of the per-platform examples hold secrets.
+*.env
+!*.env.example
 .claude/
 .instance-secret
 .productions-cache.json
@@ -16,3 +19,4 @@ local-commentary/.build/
 
 # Local work log with internal details (CONTRIBUTING section 9): never commit
 CLAUDE.md
+__pycache__/
